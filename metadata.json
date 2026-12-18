@@ -1,0 +1,6 @@
+{
+  "name": "Aegis-80",
+  "description": "3D Isometric Hexagon Tactical Doll RTS Graybox Test Environment",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
