@@ -27,3 +27,17 @@ val HexTier1Side = Color(0xFFC2C9D2)
 val HexTier2Top = Color(0xFFF6F1E7)
 val HexTier2Side = Color(0xFF9EB0C2)
 val HexOutlinePlum = Color(0xFF2A2D43)
+
+// Dual-Layer Tactical Slate Overlays & Handover Semantics
+val TacticalSlateBg = Color(0xFF14171A)
+val TacticalSlatePanel = Color(0xFF1B2026)
+val TacticalSlateElevated = Color(0xFF21262D)
+val TacticalSlateBorder = Color(0xFF333B46)
+val SlateTextPrimary = Color(0xFFF1F5F9)
+val SlateTextMuted = Color(0xFF94A3B8)
+
+val AmberCta = Color(0xFFF27D24)
+val CrimsonDanger = Color(0xFFC93B3B)
+val TacticalGreen = Color(0xFF3FB97D)
+val TacticalCyan = Color(0xFF38BDF8)
+

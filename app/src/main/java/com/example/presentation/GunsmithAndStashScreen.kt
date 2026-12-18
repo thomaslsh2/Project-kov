@@ -2,7 +2,9 @@ package com.example.presentation
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -20,20 +22,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -52,8 +55,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,10 +69,13 @@ import com.example.domain.ItemCategory
 import com.example.domain.PlacedGridItem
 import com.example.domain.UnitRuntimeState
 import com.example.domain.WeaponModSlot
+import com.example.ui.theme.AmberCta
 import com.example.ui.theme.CoralRose
 import com.example.ui.theme.MintTeal
 import com.example.ui.theme.SkyCerulean
 import com.example.ui.theme.SkyMistBg
+import com.example.ui.theme.TacticalCyan
+import com.example.ui.theme.TacticalGreen
 import com.example.ui.theme.TacticalInk
 import com.example.ui.theme.TacticalMuted
 import com.example.ui.theme.WarmMarigold
@@ -79,14 +83,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private enum class GunsmithRightTab(val label: String) {
-  LOADOUT_STASH("Loadout & Stash"),
-  PACK_GRID("Backpack & 2x2"),
+  LOADOUT_STASH("세팅 & 창고"),
+  PACK_GRID("배낭 & 2x2 케이스"),
 }
 
 /**
- * Landscape 2-Pane Split Armory & Gunsmith:
- * - Left Pane: 3D SD Model Turntable + 10-Stat Combat Telemetry
- * - Right Pane: 4 Gear Slots + 4 Weapon Sockets (tap to unequip) + Base Stash / Grid Backpack
+ * UI-08 / UI-09: Refitting Room & Spatial Stash (정비실)
+ * - Left Portrait Rail (6 T-Dolls) + Center 3D SD Turntable + 10-Stat Telemetry (with hover/preview delta)
+ * - Right 4 Gear + 4 Weapon Sockets, Presets, Auto-Sort / Filter / Search Stash, and Linked Market Search
  */
 @Composable
 fun GunsmithAndStashScreen(
@@ -98,87 +102,95 @@ fun GunsmithAndStashScreen(
   onUnequipMod: (String, WeaponModSlot) -> Unit,
   onInspectDoll: (String) -> Unit = {},
   onToggleMaximize: () -> Unit = {},
+  onOpenQuickNav: () -> Unit = {},
+  onBack: () -> Unit = { onSelectMode(GrayboxMode.COMBAT) },
+  onOpenWeaponModding: () -> Unit = {},
+  onAutoSortStash: () -> Unit = {},
+  onSetStashFilter: (ItemCategory?) -> Unit = {},
+  onSetStashSearch: (String) -> Unit = {},
+  onApplyPreset: (String) -> Unit = {},
+  onLinkedSearchMarket: (String) -> Unit = {},
+  onClickRubles: () -> Unit = {},
 ) {
   val doll =
     state.world.units.firstOrNull { it.id == state.gunsmithDollId && !it.isEnemy }
       ?: state.world.units.first { !it.isEnemy }
   var rightTab by remember { mutableStateOf(GunsmithRightTab.LOADOUT_STASH) }
+  var previewItem by remember { mutableStateOf<EquipmentItem?>(null) }
+
+  val filteredStash =
+    state.stashItems.filter { item ->
+      (state.stashFilterCategory == null || item.category == state.stashFilterCategory) &&
+        (state.stashSearchQuery.isBlank() ||
+          item.name.contains(state.stashSearchQuery, ignoreCase = true) ||
+          item.shortTag.contains(state.stashSearchQuery, ignoreCase = true))
+    }
 
   Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-    // Compact Landscape Top Header + 6-Doll Selector Tabs
-    Surface(color = Color.White, shadowElevation = 3.dp) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    PersistentQuickNavHeader(
+      title = "정비실 & 창고 — ${doll.codename}",
+      subtitle = state.statusToast ?: "${doll.archetype.weaponLabel} · ${doll.skillName}",
+      stamina = state.stamina,
+      maxStamina = state.maxStamina,
+      rubles = state.rubles,
+      darkTheme = false,
+      onBack = onBack,
+      onOpenQuickNav = onOpenQuickNav,
+      onClickRubles = onClickRubles,
+      extraRightContent = {
+        Button(
+          onClick = onOpenWeaponModding,
+          colors = ButtonDefaults.buttonColors(containerColor = AmberCta),
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+          modifier = Modifier.testTag("open_weapon_modding_button"),
+        ) {
+          Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(14.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("무기 / 파츠", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+      },
+    )
+
+    Row(
+      modifier = Modifier.fillMaxSize().padding(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      // Left-Edge Vertical Portrait Rail (GFL2 Refitting Room reference)
+      LazyColumn(
+        modifier = Modifier.width(108.dp).fillMaxHeight(),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
       ) {
-        IconButton(
-          onClick = { onSelectMode(GrayboxMode.COMBAT) },
-          modifier = Modifier.testTag("back_to_combat_button"),
-        ) {
-          Icon(
-            Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = "Back to Combat Arena",
-            modifier = Modifier.size(20.dp),
-          )
-        }
-        Column(modifier = Modifier.width(190.dp)) {
-          Text("2080 Armory & Gunsmith", style = MaterialTheme.typography.titleMedium, maxLines = 1)
-          Text(
-            text = state.statusToast ?: doll.archetype.weaponLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = TacticalMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-        LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          modifier = Modifier.weight(1f),
-        ) {
-          items(state.world.units.filter { !it.isEnemy }, key = { it.id }) { u ->
-            val selected = u.id == doll.id
-            Surface(
-              color = if (selected) SkyCerulean else Color(0xFFF1F5F9),
-              contentColor = if (selected) Color.White else TacticalInk,
-              shape = RoundedCornerShape(8.dp),
-              modifier =
-                Modifier.minimumInteractiveComponentSize()
-                  .clip(RoundedCornerShape(8.dp))
-                  .clickable { onSelectDoll(u.id) }
-                  .testTag("gunsmith_doll_${u.id}"),
-            ) {
+        items(state.world.units.filter { !it.isEnemy }, key = { it.id }) { u ->
+          val selected = u.id == doll.id
+          Surface(
+            color = if (selected) Color(0xFF1B2026) else Color.White,
+            contentColor = if (selected) Color.White else TacticalInk,
+            shape = RoundedCornerShape(9.dp),
+            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) AmberCta else Color(0xFFCBD5E1)),
+            modifier =
+              Modifier.fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(9.dp))
+                .clickable { onSelectDoll(u.id) }
+                .testTag("gunsmith_doll_${u.id}"),
+          ) {
+            Column(modifier = Modifier.padding(8.dp)) {
+              Text(u.archetype.code, style = MaterialTheme.typography.labelSmall, color = if (selected) AmberCta else SkyCerulean, fontWeight = FontWeight.Bold)
               Text(
-                text = "${u.archetype.code}·${u.codename.substringAfter("'").removeSuffix("'")}",
-                style = MaterialTheme.typography.labelSmall,
+                text = u.codename.substringAfter("'").removeSuffix("'"),
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             }
           }
         }
-        IconButton(
-          onClick = onToggleMaximize,
-          modifier = Modifier.testTag("gunsmith_maximize_button"),
-        ) {
-          Icon(
-            if (state.isFullscreenMaximized) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-            contentDescription = "Toggle Fullscreen Maximize",
-            tint = SkyCerulean,
-            modifier = Modifier.size(21.dp),
-          )
-        }
       }
-    }
 
-    // 2-Pane Split Landscape Content
-    Row(
-      modifier = Modifier.fillMaxSize().padding(10.dp),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      // Left Pane (43%): 3D SD Turntable + Live Stats Card
+      // Center (38%): 3D SD Turntable + 10-Stat Combat Telemetry with Delta Previews
       Column(
-        modifier = Modifier.weight(0.43f).fillMaxHeight(),
+        modifier = Modifier.weight(0.38f).fillMaxHeight(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         SdTurntablePreviewCard(
@@ -188,17 +200,18 @@ fun GunsmithAndStashScreen(
         )
 
         val st = doll.effectiveStats
+        val deltaTarget = previewItem
         Card(
           colors = CardDefaults.cardColors(containerColor = Color.White),
           border = BorderStroke(1.dp, Color(0xFFD8E3EE)),
         ) {
-          Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-              StatBadge("HP", "${st.maxHp}")
-              StatBadge("ARM", "${st.armor}")
-              StatBadge("EVA", "${(st.evasion * 100).toInt()}%")
-              StatBadge("FP", "${st.firepower}")
-              StatBadge("AP", "${st.ap}")
+              StatBadge("HP", "${st.maxHp}", deltaTarget?.hpBonus ?: 0)
+              StatBadge("ARM", "${st.armor}", deltaTarget?.armorBonus ?: 0)
+              StatBadge("EVA", "${(st.evasion * 100).toInt()}%", ((deltaTarget?.evaBonus ?: 0f) * 100).toInt())
+              StatBadge("FP", "${st.firepower}", if (deltaTarget != null && deltaTarget.fpMultiplier != 1f) ((st.firepower * (deltaTarget.fpMultiplier - 1f)).toInt()) else 0)
+              StatBadge("AP", "${st.ap}", deltaTarget?.apBonus ?: 0)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
               StatBadge("ROF", String.format("%.1f/s", st.rof))
@@ -211,30 +224,35 @@ fun GunsmithAndStashScreen(
         }
       }
 
-      // Right Pane (57%): Sub-Tabs + Gear/Weapon Sockets + Stash or Backpack Grid
+      // Right (62%): Presets + Gear/Weapon Sockets + QoL Spatial Stash / Backpack Grid
       Column(
-        modifier = Modifier.weight(0.57f).fillMaxHeight(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.weight(0.62f).fillMaxHeight(),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
       ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          GunsmithRightTab.entries.forEach { tab ->
-            val sel = tab == rightTab
-            Surface(
-              color = if (sel) SkyCerulean else Color.White,
-              contentColor = if (sel) Color.White else TacticalInk,
-              shape = RoundedCornerShape(9.dp),
-              border = BorderStroke(1.dp, if (sel) SkyCerulean else Color(0xFFCBD5E1)),
-              modifier =
-                Modifier.minimumInteractiveComponentSize()
-                  .clip(RoundedCornerShape(9.dp))
-                  .clickable { rightTab = tab },
-            ) {
-              Text(
-                text = tab.label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-              )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GunsmithRightTab.entries.forEach { tab ->
+              val sel = tab == rightTab
+              Surface(
+                color = if (sel) SkyCerulean else Color.White,
+                contentColor = if (sel) Color.White else TacticalInk,
+                shape = RoundedCornerShape(9.dp),
+                border = BorderStroke(1.dp, if (sel) SkyCerulean else Color(0xFFCBD5E1)),
+                modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(9.dp)).clickable { rightTab = tab },
+              ) {
+                Text(tab.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+              }
+            }
+          }
+
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { onInspectDoll(doll.id) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+              Icon(Icons.Filled.Visibility, contentDescription = null, modifier = Modifier.size(14.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("3D 감상", style = MaterialTheme.typography.labelSmall)
+            }
+            OutlinedButton(onClick = { onApplyPreset(state.selectedPresetId) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+              Text("프리셋 일괄장착", style = MaterialTheme.typography.labelSmall)
             }
           }
         }
@@ -247,19 +265,19 @@ fun GunsmithAndStashScreen(
           ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
               Text(
-                "Active Raid Inventory (${state.backpackCols}x${state.backpackRows} Pack + 2x2 Secure Neural Case)",
+                "작전 가방 (${state.backpackCols}x${state.backpackRows} 배낭 + 2x2 보안 케이스)",
                 style = MaterialTheme.typography.titleMedium,
               )
               Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 GridVisualizer(
-                  title = "Backpack (${state.backpackItems.size} items)",
+                  title = "배낭 (${state.backpackItems.size} items)",
                   cols = state.backpackCols,
                   rows = state.backpackRows,
                   items = state.backpackItems,
                   accent = SkyCerulean,
                 )
                 GridVisualizer(
-                  title = "2x2 Secure Case (${state.secureCaseItems.size} items)",
+                  title = "2x2 보안 케이스 (${state.secureCaseItems.size} items)",
                   cols = 2,
                   rows = 2,
                   items = state.secureCaseItems,
@@ -270,7 +288,7 @@ fun GunsmithAndStashScreen(
           }
         } else {
           LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
             modifier = Modifier.fillMaxSize(),
           ) {
             item {
@@ -278,8 +296,8 @@ fun GunsmithAndStashScreen(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 border = BorderStroke(1.dp, Color(0xFFD8E3EE)),
               ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                  Text("Tactical Gear (Tap equipped slot to unequip)", style = MaterialTheme.typography.labelMedium)
+                Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                  Text("전술 방어구 4슬롯 (터치 시 창고로 해제)", style = MaterialTheme.typography.labelSmall, color = TacticalMuted)
                   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     GearSlot.entries.forEach { slot ->
                       val eq = doll.loadout.gear[slot]
@@ -292,7 +310,7 @@ fun GunsmithAndStashScreen(
                       )
                     }
                   }
-                  Text("Weapon Sockets (Tap equipped mod to detach)", style = MaterialTheme.typography.labelMedium)
+                  Text("무기 파츠 4소켓 (터치 시 분리)", style = MaterialTheme.typography.labelSmall, color = TacticalMuted)
                   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     WeaponModSlot.entries.forEach { slot ->
                       val mod = doll.loadout.mods[slot]
@@ -309,46 +327,81 @@ fun GunsmithAndStashScreen(
               }
             }
 
+            // Anti-Friction Stash QoL Bar: Auto-Sort, Category Filters, Text Search (FR-08.2)
             item {
-              Text(
-                "Base Stash (${state.stashItems.size}) — Equip onto ${doll.codename}",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-              )
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                  value = state.stashSearchQuery,
+                  onValueChange = onSetStashSearch,
+                  placeholder = { Text("창고 검색...", style = MaterialTheme.typography.labelSmall) },
+                  singleLine = true,
+                  modifier = Modifier.weight(1f),
+                )
+                Button(
+                  onClick = onAutoSortStash,
+                  colors = ButtonDefaults.buttonColors(containerColor = SkyCerulean),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                  Icon(Icons.Filled.Sort, contentDescription = null, modifier = Modifier.size(15.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text("자동 정렬", style = MaterialTheme.typography.labelSmall)
+                }
+              }
             }
 
-            items(state.stashItems) { item ->
+            item {
+              Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                StashFilterPill("전체 (${state.stashItems.size})", state.stashFilterCategory == null) { onSetStashFilter(null) }
+                StashFilterPill("방어구/장비", state.stashFilterCategory == ItemCategory.GEAR) { onSetStashFilter(ItemCategory.GEAR) }
+                StashFilterPill("무기 파츠", state.stashFilterCategory == ItemCategory.WEAPON_MOD) { onSetStashFilter(ItemCategory.WEAPON_MOD) }
+                StashFilterPill("교역 부품", state.stashFilterCategory == ItemCategory.BARTER_TECH) { onSetStashFilter(ItemCategory.BARTER_TECH) }
+              }
+            }
+
+            items(filteredStash) { item ->
               val equippable =
                 item.category == ItemCategory.GEAR || item.category == ItemCategory.WEAPON_MOD
               Surface(
-                color = Color.White,
+                color = if (previewItem == item) Color(0xFFE0F2FE) else Color.White,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, Color(0xFFD8E3EE)),
+                border = BorderStroke(1.dp, if (previewItem == item) SkyCerulean else Color(0xFFD8E3EE)),
+                modifier = Modifier.clickable { previewItem = if (previewItem == item) null else item },
               ) {
                 Row(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                   Column(modifier = Modifier.weight(1f)) {
                     Text(item.name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    val slotName = item.gearSlot?.label ?: item.modSlot?.label ?: "Barter Tech"
+                    val slotName = item.gearSlot?.label ?: item.modSlot?.label ?: "교역 부품"
                     Text(
                       "$slotName • ${item.gridW}x${item.gridH} • ${describeItemDelta(item)}",
                       style = MaterialTheme.typography.labelSmall,
                       color = TacticalMuted,
                     )
                   }
-                  if (equippable) {
-                    Button(
-                      onClick = { onEquipFromStash(doll.id, item) },
-                      colors = ButtonDefaults.buttonColors(containerColor = MintTeal),
-                      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                  Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                      onClick = { onLinkedSearchMarket(item.shortTag) },
+                      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     ) {
-                      Text("Equip")
+                      Icon(Icons.Filled.Search, contentDescription = "교역소 검색", modifier = Modifier.size(14.dp))
                     }
-                  } else {
-                    Text("${item.barterValue} Cr", style = MaterialTheme.typography.labelMedium, color = WarmMarigold)
+                    if (equippable) {
+                      Button(
+                        onClick = {
+                          previewItem = null
+                          onEquipFromStash(doll.id, item)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MintTeal),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                      ) {
+                        Text("장착")
+                      }
+                    } else {
+                      Text("₽ ${item.barterValue}", style = MaterialTheme.typography.labelMedium, color = WarmMarigold, fontWeight = FontWeight.Bold)
+                    }
                   }
                 }
               }
@@ -361,10 +414,31 @@ fun GunsmithAndStashScreen(
 }
 
 @Composable
-private fun StatBadge(label: String, value: String) {
+private fun StashFilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
+  Surface(
+    color = if (selected) SkyCerulean else Color.White,
+    contentColor = if (selected) Color.White else TacticalInk,
+    shape = RoundedCornerShape(7.dp),
+    border = BorderStroke(1.dp, if (selected) SkyCerulean else Color(0xFFCBD5E1)),
+    modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(7.dp)).clickable(onClick = onClick),
+  ) {
+    Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+  }
+}
+
+@Composable
+private fun StatBadge(label: String, value: String, delta: Int = 0) {
   Column(horizontalAlignment = Alignment.CenterHorizontally) {
     Text(label, style = MaterialTheme.typography.labelSmall, color = TacticalMuted)
     Text(value, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = TacticalInk)
+    if (delta != 0) {
+      Text(
+        text = if (delta > 0) "+$delta" else "$delta",
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = if (delta > 0) TacticalGreen else CoralRose,
+      )
+    }
   }
 }
 
@@ -399,7 +473,7 @@ private fun SlotBox(
         maxLines = 1,
       )
       if (active) {
-        Text("Tap x", style = MaterialTheme.typography.labelSmall, color = CoralRose)
+        Text("해제", style = MaterialTheme.typography.labelSmall, color = CoralRose)
       }
     }
   }
@@ -414,7 +488,7 @@ fun GridVisualizer(
   accent: Color,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Text(title, style = MaterialTheme.typography.labelSmall, color = TacticalMuted)
+    Text(title, style = MaterialTheme.typography.labelSmall, color = TacticalCyan)
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
       for (y in 0 until rows) {
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -427,7 +501,7 @@ fun GridVisualizer(
               modifier =
                 Modifier.size(30.dp)
                   .clip(RoundedCornerShape(4.dp))
-                  .background(if (occupant != null) accent.copy(alpha = 0.28f) else Color(0xFFF1F5F9)),
+                  .background(if (occupant != null) accent.copy(alpha = 0.28f) else Color(0xFFE2E8F0)),
               contentAlignment = Alignment.Center,
             ) {
               if (occupant != null && occupant.gridX == x && occupant.gridY == y) {
@@ -495,9 +569,7 @@ private fun SdTurntablePreviewCard(
           )
           .pointerInput(showAtlasSheet, doll.id) {
             if (!showAtlasSheet) {
-              detectTapGestures {
-                onOpenFullscreenInspect()
-              }
+              detectTapGestures { onOpenFullscreenInspect() }
             }
           }
           .pointerInput(showAtlasSheet) {
@@ -525,35 +597,25 @@ private fun SdTurntablePreviewCard(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-            Text("128×128 Character Skin", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            Text("128×128 Skin", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             Image(
               bitmap = skinBmp,
               contentDescription = "128x128 Character Skin Atlas",
               filterQuality = FilterQuality.None,
               contentScale = ContentScale.Fit,
-              modifier =
-                Modifier.weight(1f)
-                  .fillMaxWidth()
-                  .background(Color(0xFFE2E8F0), RoundedCornerShape(6.dp))
-                  .border(1.dp, Color(0xFF94A3B8), RoundedCornerShape(6.dp))
-                  .padding(4.dp),
+              modifier = Modifier.weight(1f).fillMaxWidth().background(Color(0xFFE2E8F0), RoundedCornerShape(6.dp)).border(1.dp, Color(0xFF94A3B8), RoundedCornerShape(6.dp)).padding(4.dp),
             )
           }
           Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-            Text("128×128 Gear & UMP45", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            Text("128×128 Gear", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             Image(
               bitmap = gearBmp,
               contentDescription = "128x128 Gear and Weapon Atlas",
               filterQuality = FilterQuality.None,
               contentScale = ContentScale.Fit,
-              modifier =
-                Modifier.weight(1f)
-                  .fillMaxWidth()
-                  .background(Color(0xFFE2E8F0), RoundedCornerShape(6.dp))
-                  .border(1.dp, Color(0xFF94A3B8), RoundedCornerShape(6.dp))
-                  .padding(4.dp),
+              modifier = Modifier.weight(1f).fillMaxWidth().background(Color(0xFFE2E8F0), RoundedCornerShape(6.dp)).border(1.dp, Color(0xFF94A3B8), RoundedCornerShape(6.dp)).padding(4.dp),
             )
           }
         }
@@ -615,10 +677,7 @@ private fun SdTurntablePreviewCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Surface(
-          color = Color.White.copy(alpha = 0.88f),
-          shape = RoundedCornerShape(8.dp),
-        ) {
+        Surface(color = Color.White.copy(alpha = 0.88f), shape = RoundedCornerShape(8.dp)) {
           Text(
             text = "${doll.codename} · 128×128",
             style = MaterialTheme.typography.labelSmall,
@@ -629,33 +688,12 @@ private fun SdTurntablePreviewCard(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          TurntableToggleChip(
-            label = "L2",
-            active = showOverlay && !showAtlasSheet,
-            tag = "toggle_layer2_button",
-            onClick = { showOverlay = !showOverlay },
-          )
-          TurntableToggleChip(
-            label = pose.label,
-            active = pose != TurntablePose.IDLE && !showAtlasSheet,
-            tag = "cycle_pose_button",
-            onClick = {
-              val entries = TurntablePose.entries
-              pose = entries[(pose.ordinal + 1) % entries.size]
-            },
-          )
-          TurntableToggleChip(
-            label = if (showAtlasSheet) "3D" else "128×128",
-            active = showAtlasSheet,
-            tag = "toggle_atlas_button",
-            onClick = { showAtlasSheet = !showAtlasSheet },
-          )
-          TurntableToggleChip(
-            label = "확대",
-            active = false,
-            tag = "turntable_fullscreen_button",
-            onClick = onOpenFullscreenInspect,
-          )
+          TurntableToggleChip("L2", showOverlay && !showAtlasSheet, "toggle_layer2_button") { showOverlay = !showOverlay }
+          TurntableToggleChip(pose.label, pose != TurntablePose.IDLE && !showAtlasSheet, "cycle_pose_button") {
+            val entries = TurntablePose.entries
+            pose = entries[(pose.ordinal + 1) % entries.size]
+          }
+          TurntableToggleChip(if (showAtlasSheet) "3D" else "128×128", showAtlasSheet, "toggle_atlas_button") { showAtlasSheet = !showAtlasSheet }
         }
       }
     }
@@ -674,18 +712,9 @@ private fun TurntableToggleChip(
     contentColor = if (active) Color.White else TacticalInk,
     shape = RoundedCornerShape(7.dp),
     border = BorderStroke(1.dp, if (active) SkyCerulean else Color(0xFFCBD5E1)),
-    modifier =
-      Modifier.minimumInteractiveComponentSize()
-        .testTag(tag)
-        .clip(RoundedCornerShape(7.dp))
-        .clickable(onClick = onClick),
+    modifier = Modifier.minimumInteractiveComponentSize().testTag(tag).clip(RoundedCornerShape(7.dp)).clickable(onClick = onClick),
   ) {
-    Text(
-      text = label,
-      style = MaterialTheme.typography.labelSmall,
-      fontWeight = FontWeight.Bold,
-      modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-    )
+    Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
   }
 }
 
@@ -700,5 +729,5 @@ private fun describeItemDelta(item: EquipmentItem): String {
   if (item.fpMultiplier != 1.0f) parts.add("${(item.fpMultiplier * 100).toInt()}% FP")
   if (item.rofMultiplier != 1.0f) parts.add("${(item.rofMultiplier * 100).toInt()}% ROF")
   if (item.cooldownMultiplier != 1.0f) parts.add("${(item.cooldownMultiplier * 100).toInt()}% CD")
-  return if (parts.isEmpty()) "${item.barterValue} Cr" else parts.joinToString(", ")
+  return if (parts.isEmpty()) "₽ ${item.barterValue}" else parts.joinToString(", ")
 }

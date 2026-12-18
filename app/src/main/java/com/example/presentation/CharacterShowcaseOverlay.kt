@@ -58,7 +58,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.domain.ShowcasePoseOption
 import com.example.domain.UnitRuntimeState
+import com.example.ui.theme.AmberCta
 import com.example.ui.theme.CoralRose
 import com.example.ui.theme.MintTeal
 import com.example.ui.theme.SkyCerulean
@@ -77,9 +79,9 @@ private enum class ShowcasePose(val label: String) {
 }
 
 /**
- * Full-screen interactive 3D Character Inspection Studio:
+ * Full-screen interactive 3D Character Inspection Studio (UI-10):
  * - Touch drag horizontally for 360° yaw orbit, vertically for pitch tilt, pinch/buttons for zoom
- * - Quick camera presets (Front / Face Close-up / Side Ponytail / Back), L2 hair toggle, and Squad cycling
+ * - Quick camera presets (Front / Face Close-up / Side Ponytail / Back), L2 hair toggle, Gear visibility toggle, and Lobby sync
  */
 @Composable
 fun CharacterShowcaseOverlay(
@@ -87,6 +89,9 @@ fun CharacterShowcaseOverlay(
   allInspectableUnits: List<UnitRuntimeState>,
   onSelectUnit: (String) -> Unit,
   onClose: () -> Unit,
+  showEquippedGear: Boolean = true,
+  onToggleShowEquippedGear: () -> Unit = {},
+  onSyncToLobby: (String, ShowcasePoseOption) -> Unit = { _, _ -> },
 ) {
   BackHandler(onBack = onClose)
 
@@ -196,6 +201,7 @@ fun CharacterShowcaseOverlay(
           aimAngleRad = 0f,
           isMoving = pose == ShowcasePose.RUN,
           isCrouchedInCover = pose == ShowcasePose.CROUCH,
+          loadout = if (showEquippedGear) unit.loadout else unit.loadout.copy(gear = emptyMap()),
         )
 
       SdCharacter3DRenderer.drawUnit3D(
@@ -322,12 +328,36 @@ fun CharacterShowcaseOverlay(
           onClick = { autoSpin = !autoSpin },
         )
         ShowcasePillChip(
+          label = if (showEquippedGear) "장비 ON" else "코스메틱",
+          active = showEquippedGear,
+          activeColor = SkyCerulean,
+          tag = "showcase_toggle_gear",
+          onClick = onToggleShowEquippedGear,
+        )
+        ShowcasePillChip(
           label = "128px",
           active = showAtlasPeek,
           activeColor = SkyCerulean,
           tag = "showcase_toggle_atlas",
           onClick = { showAtlasPeek = !showAtlasPeek },
         )
+        if (!unit.isEnemy) {
+          ShowcasePillChip(
+            label = "로비 동기화",
+            active = true,
+            activeColor = AmberCta,
+            tag = "showcase_sync_lobby",
+            onClick = {
+              val mappedPose =
+                when (pose) {
+                  ShowcasePose.IDLE -> ShowcasePoseOption.IDLE
+                  ShowcasePose.RUN -> ShowcasePoseOption.RUN
+                  ShowcasePose.CROUCH -> ShowcasePoseOption.CROUCH
+                }
+              onSyncToLobby(unit.id, mappedPose)
+            },
+          )
+        }
         Surface(
           color = TacticalInk.copy(alpha = 0.88f),
           contentColor = Color.White,
